@@ -493,6 +493,20 @@ static void YMRestoreFallbackOpen(void) {
 
 static void YMRestoreTick(void);
 
+// Watch-flow minimize requests are silently dropped while the watch page is still
+// expanding (same behavior AutoFullScreen works around in Player.x). Retry from the
+// expand hook and from the restore ticker until the miniplayer actually appears.
+static void YMRestoreRequestMinimize(void) {
+    if (!sYMRestoreInProgress) return;
+    YTWatchController *watchController = sYMTrackedWatchController;
+    if (!watchController) watchController = YMFindWatchController();
+    if (watchController && [watchController respondsToSelector:@selector(showSmallScreen)]) {
+        @try { [watchController showSmallScreen]; } @catch (id ex) {}
+    }
+    sYMRestoreMinimizeCalls++;
+    sYMRestoreLastMinimizeWall = CFAbsoluteTimeGetCurrent();
+}
+
 static void YMRestoreFinish(void) {
     YTPlayerViewController *player = YMResolvedActivePlayer(nil);
     NSString *videoID = sYMRestoreVideoID;
@@ -596,16 +610,10 @@ static void YMRestoreTick(void) {
         }
     }
 
-    // 2. Minimize the watch page into the miniplayer as early as possible.
+    // 2. Minimize the watch page into the miniplayer; keep retrying until it lands.
     BOOL minimized = (sYMPlayerStatusVisibility == 1);
-    if (!minimized && sYMRestoreMinimizeCalls < 5 && now - sYMRestoreLastMinimizeWall >= 0.45) {
-        YTWatchController *watchController = sYMTrackedWatchController;
-        if (!watchController) watchController = YMFindWatchController();
-        if (watchController && [watchController respondsToSelector:@selector(showSmallScreen)]) {
-            @try { [watchController showSmallScreen]; } @catch (id ex) {}
-        }
-        sYMRestoreMinimizeCalls++;
-        sYMRestoreLastMinimizeWall = now;
+    if (!minimized && sYMRestoreMinimizeCalls < 24 && now - sYMRestoreLastMinimizeWall >= 0.55) {
+        YMRestoreRequestMinimize();
     }
 
     // 3. Seek to the saved timestamp.
@@ -638,14 +646,14 @@ static void YMRestoreTick(void) {
     }
 
     BOOL pauseSettled = sYMRestorePausedConfirmed || sYMRestorePauseCalls >= 1;
-    BOOL minimizeSettled = minimized || sYMRestoreMinimizeCalls >= 4 || elapsed > 5.5;
+    BOOL minimizeSettled = minimized || elapsed > 8.0;
     if (pauseSettled && minimizeSettled && sYMRestoreSeekSettled) {
         if (state == 3 && sYMRestorePauseCalls < 3) return; // one more pause before leaving it
         YMRestoreFinish();
         return;
     }
-    if (elapsed > 8.0) {
-        YMRestoreCancel();
+    if (elapsed > 9.5) {
+        YMRestoreFinish();
     }
 }
 
@@ -880,6 +888,14 @@ static void YMPersistHandleTimeTick(YTPlayerViewController *player, YTSingleVide
 - (void)watchController:(YTWatchController *)watchController didSetPlayerViewController:(YTPlayerViewController *)playerViewController {
     %orig;
     YMPersistHandlePlayerSet(watchController, playerViewController);
+}
+// The watch flow finished expanding: showSmallScreen works from here on.
+- (void)didExpandWatchFlowWithGestureType:(int)gestureType {
+    %orig;
+    if (!sYMRestoreInProgress) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (sYMRestoreInProgress) YMRestoreRequestMinimize();
+    });
 }
 %end
 

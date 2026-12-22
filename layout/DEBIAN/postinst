@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+# Sign the bundled FFmpeg frameworks so YouTube's sandboxed process can dlopen them.
+export PATH=/var/jb/usr/bin:/var/jb/bin:/usr/bin:/bin:/usr/sbin:/sbin
+B="/var/jb/Library/Application Support/YouMod.bundle"
+if [ -x /var/jb/usr/bin/ldid ] && [ -d "$B" ]; then
+  for n in ffmpegkit libavcodec libavdevice libavfilter libavformat libavutil libswresample libswscale; do
+    f="$B/$n.framework/$n"
+    if [ -f "$f" ]; then /var/jb/usr/bin/ldid -S "$f" >/dev/null 2>&1 || true; fi
+  done
+fi
+exit 0
