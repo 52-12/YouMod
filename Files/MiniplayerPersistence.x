@@ -44,6 +44,25 @@ static __weak id sYMTrackedWatchLayer = nil;
 static int sYMPlayerStatusVisibility = 0;
 static BOOL sYMSessionHadPlayer = NO;
 static BOOL sYMAppLeaving = NO;
+static BOOL sYMAnimationsWereEnabled = YES;
+static BOOL sYMAnimationsDisabledByRestore = NO;
+
+// During restore, skip UIKit animations so the watch flow expansion is instant. The
+// collapse transition then starts immediately instead of after a ~0.5s expand animation.
+static void YMRestoreDisableAnimations(void) {
+    if (sYMAnimationsDisabledByRestore) return;
+    sYMAnimationsWereEnabled = [UIView areAnimationsEnabled];
+    if (sYMAnimationsWereEnabled) {
+        [UIView setAnimationsEnabled:NO];
+        sYMAnimationsDisabledByRestore = YES;
+    }
+}
+
+static void YMRestoreRestoreAnimations(void) {
+    if (!sYMAnimationsDisabledByRestore) return;
+    sYMAnimationsDisabledByRestore = NO;
+    if (sYMAnimationsWereEnabled) [UIView setAnimationsEnabled:YES];
+}
 static NSInteger sYMClearGeneration = 0;
 static NSInteger sYMMissingPlayerTicks = 0;
 static CFAbsoluteTime sYMLastSaveWall = 0;
@@ -469,6 +488,7 @@ static void YMRestoreCancel(void) {
     sYMRestoreInProgress = NO;
     sYMRestorePending = NO;
     YMRestoreClearScratch();
+    YMRestoreRestoreAnimations();
 }
 
 static void YMRestoreFallbackOpen(void) {
@@ -572,6 +592,7 @@ static void YMRestoreFinish(void) {
     NSLog(@"[YouMod] miniplayer restore: finished for %@ at %.1fs", videoID ?: @"?", (double)YMPlayerTime(player));
     YMRestoreStopTimer();
     sYMRestoreInProgress = NO;
+    YMRestoreRestoreAnimations();
 
     if (player) {
         NSInteger state = YMPlayerStateValue(player);
@@ -736,6 +757,10 @@ static void YMBeginRestoreFlow(void) {
     sYMRestoreInProgress = YES;
     NSLog(@"[YouMod] miniplayer restore: opening %@ at %.1fs", sYMRestoreVideoID, (double)sYMRestoreTargetTime);
 
+    YMRestoreDisableAnimations();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        YMRestoreRestoreAnimations();
+    });
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"youtube://%@", sYMRestoreVideoID]];
     UIApplication *application = [UIApplication sharedApplication];
     BOOL opened = NO;
@@ -858,6 +883,7 @@ static void YMPersistHandleBecomeActive(void) {
 }
 
 static void YMPersistHandleLeaving(void) {
+    YMRestoreRestoreAnimations();
     sYMAppLeaving = YES;
     if (sYMRestoreScheduled) {
         sYMRestoreScheduled = NO;
