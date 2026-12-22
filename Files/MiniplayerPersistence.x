@@ -9,9 +9,9 @@
 static NSString *const kYMPersistStateKey = @"YouModPersistedPlaybackState";
 static const NSTimeInterval kYMPersistMaxAge = 7.0 * 24.0 * 60.0 * 60.0; // 7 days
 static const NSTimeInterval kYMPersistSaveInterval = 2.0;
-static const NSTimeInterval kYMPersistLaunchPollInterval = 0.35;
-static const NSInteger kYMPersistLaunchPollMinTicks = 4;
-static const NSInteger kYMPersistLaunchPollMaxTicks = 22;
+static const NSTimeInterval kYMPersistLaunchPollInterval = 0.1;
+static const NSInteger kYMPersistLaunchPollMinTicks = 1;
+static const NSInteger kYMPersistLaunchPollMaxTicks = 70;
 
 static BOOL sYMLaunchChecked = NO;
 static BOOL sYMRestoreScheduled = NO;
@@ -647,7 +647,7 @@ static void YMRestoreTick(void) {
     if (state == 4) sYMRestorePausedConfirmed = YES;
     if (!sYMRestorePausedConfirmed) {
         BOOL shouldPause = (state == 3 || sYMRestorePauseCalls == 0 || (state != 4 && sYMRestorePauseCalls < 2));
-        if (shouldPause && (now - sYMRestoreLastPauseWall >= 0.28 || sYMRestorePauseCalls == 0)) {
+        if (shouldPause && (now - sYMRestoreLastPauseWall >= 0.15 || sYMRestorePauseCalls == 0)) {
             @try { [player pause]; } @catch (id ex) {}
             sYMRestorePauseCalls++;
             sYMRestoreLastPauseWall = now;
@@ -656,7 +656,7 @@ static void YMRestoreTick(void) {
 
     // 2. Minimize the watch page into the miniplayer; keep retrying until it lands.
     BOOL minimized = (sYMPlayerStatusVisibility == 1);
-    if (!minimized && sYMRestoreMinimizeCalls < 30 && now - sYMRestoreLastMinimizeWall >= 0.5) {
+    if (!minimized && sYMRestoreMinimizeCalls < 70 && now - sYMRestoreLastMinimizeWall >= 0.25) {
         YMRestoreRequestMinimize();
     }
 
@@ -668,7 +668,7 @@ static void YMRestoreTick(void) {
             sYMRestoreSeekSettled = YES;
             sYMRestoreSeekSucceeded = YES;
         } else if (sYMRestoreSeekCalls < 4) {
-            if (now - sYMRestoreLastSeekWall >= 0.65) {
+            if (now - sYMRestoreLastSeekWall >= 0.3) {
                 @try { [player seekToTime:target]; } @catch (id ex) {}
                 sYMRestoreSeekCalls++;
                 sYMRestoreLastSeekWall = now;
@@ -740,7 +740,7 @@ static void YMBeginRestoreFlow(void) {
     if (!opened) YMRestoreFallbackOpen();
 
     YMRestoreStopTimer();
-    sYMRestoreTimer = [NSTimer timerWithTimeInterval:0.3 repeats:YES block:^(__unused NSTimer *timer) {
+    sYMRestoreTimer = [NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(__unused NSTimer *timer) {
         YMRestoreTick();
     }];
     [[NSRunLoop mainRunLoop] addTimer:sYMRestoreTimer forMode:NSRunLoopCommonModes];
@@ -937,7 +937,7 @@ static void YMPersistHandleTimeTick(YTPlayerViewController *player, YTSingleVide
 - (void)didExpandWatchFlowWithGestureType:(int)gestureType {
     %orig;
     if (!sYMRestoreInProgress) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.02 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (sYMRestoreInProgress) YMRestoreRequestMinimize();
     });
 }
