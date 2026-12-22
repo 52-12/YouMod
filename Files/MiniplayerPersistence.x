@@ -540,7 +540,8 @@ static void YMRestoreRequestMinimize(void) {
     SEL withCompletion = NSSelectorFromString(@"showSmallScreenWithCompletion:");
     if (watchController && [watchController respondsToSelector:withCompletion]) {
         @try {
-            ((void (*)(id, SEL, id))objc_msgSend)(watchController, withCompletion, (__bridge id)(void (^)(void))^{});
+            id completion = ^{};
+            ((void (*)(id, SEL, id))objc_msgSend)(watchController, withCompletion, completion);
         } @catch (id ex) {}
     } else if (watchController && [watchController respondsToSelector:@selector(showSmallScreen)]) {
         @try { [watchController showSmallScreen]; } @catch (id ex) {}
