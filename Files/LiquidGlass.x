@@ -259,14 +259,14 @@ void YouModApplyLiquidGlassToView(UIView *view, BOOL wantsBackground) {
 %hook GOOShrinkWrapView
 - (void)didMoveToWindow {
     %orig;
-    [self avkit_setGlassBackgroundStyle:2];
+    if ([self respondsToSelector:@selector(avkit_setGlassBackgroundStyle:)]) [self avkit_setGlassBackgroundStyle:2];
 }
 %end
 
 %hook YTContextualSheetView
 - (void)didMoveToWindow {
     %orig;
-    [self avkit_setGlassBackgroundStyle:2];
+    if ([self respondsToSelector:@selector(avkit_setGlassBackgroundStyle:)]) [self avkit_setGlassBackgroundStyle:2];
 }
 %end
 %end
@@ -287,7 +287,7 @@ void YouModApplyLiquidGlassToView(UIView *view, BOOL wantsBackground) {
 }
 - (void)willMoveToSuperview:(UIView *)view {
     %orig;
-    if (view && ![view isKindOfClass:%c(GOOShrinkWrapView)] && ![view isKindOfClass:%c(YTContextualWrapView)]) [self avkit_setGlassBackgroundStyle:2];
+    if (view && ![view isKindOfClass:%c(GOOShrinkWrapView)] && ![view isKindOfClass:%c(YTContextualWrapView)] && [self respondsToSelector:@selector(avkit_setGlassBackgroundStyle:)]) [self avkit_setGlassBackgroundStyle:2];
 }
 %end
 
