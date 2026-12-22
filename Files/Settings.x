@@ -284,6 +284,7 @@ static NSArray<YMSettingsItem *> *YMPreferencesItems(void) {
             YMToggle(YMLOC(@"HIDE_FEED_POST"), YMLOC(@"HIDE_FEED_POST_DESC"), HideFeedPost),
             YMToggle(YMLOC(@"HIDE_PLAYABLES"), YMLOC(@"HIDE_PLAYABLES_DESC"), HidePlayables),
             YMToggle(YMLOC(@"HIDE_AI_SUMMARIES"), YMLOC(@"HIDE_AI_SUMMARIES_DESC"), HideAISummaries),
+            YMToggle(YMLOC(@"DARK_COMMUNITY_POSTS"), YMLOC(@"DARK_COMMUNITY_POSTS_DESC"), DarkCommunityPosts),
             YMToggle(YMLOC(@"HIDE_SHORTS_SHELF"), YMLOC(@"HIDE_SHORTS_SHELF_DESC"), HideShortsShelf),
             YMToggle(YMLOC(@"KEEP_SHORTS_SUBSCRIPT"), YMLOC(@"KEEP_SHORTS_SUBSCRIPT_DESC"), KeepShortsSubscript),
             YMToggle(YMLOC(@"HIDE_SHORTS_HISTORY"), YMLOC(@"HIDE_SHORTS_HISTORY_DESC"), HideShortsHistory),
@@ -581,6 +582,7 @@ static NSArray<YMSettingsItem *> *YMPreferencesItems(void) {
         SBButtonKey: @YES,
         DisableHints: @YES,
         HideAISummaries: @YES,
+        DarkCommunityPosts: @YES,
         PlayQueueWithoutPremium: @YES,
         RewindSeconds: @10.0,
         ForwardSeconds: @10.0

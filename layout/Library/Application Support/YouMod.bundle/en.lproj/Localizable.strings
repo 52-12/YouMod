@@ -900,3 +900,5 @@
 
 "HIDE_AI_SUMMARIES" = "Hide AI summaries";
 "HIDE_AI_SUMMARIES_DESC" = "Removes the AI-generated Summary rows under videos in the feed.";
+"DARK_COMMUNITY_POSTS" = "Darker community posts";
+"DARK_COMMUNITY_POSTS_DESC" = "Darkens the gray background behind community posts.";
