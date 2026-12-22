@@ -62,6 +62,14 @@ static BOOL YMInstallInstanceHook(NSString *className, NSString *selectorName, I
     }
 }
 
+static BOOL YMInstallInstanceHookAny(NSArray<NSString *> *classNames, NSString *selectorName, IMP replacement, IMP *originalStorage) {
+    for (NSString *className in classNames) {
+        if (NSClassFromString(className) == Nil) continue;
+        if (YMInstallInstanceHook(className, selectorName, replacement, originalStorage)) return YES;
+    }
+    return NO;
+}
+
 #pragma mark - KVC helpers (the request classes are private protobuf types)
 
 static id YMGetValue(id object, NSArray<NSString *> *keys) {
@@ -188,16 +196,28 @@ static void YMCount(NSString *source) {
     gCaptureCounts[source] = @(gCaptureCounts[source].integerValue + 1);
 }
 
+// The playback route wraps the proto request (YTIPlayerRequest) in a YTPlaybackRequest.
+// Only the proto request can be retargeted to another video, so unwrap it for templates.
+static id YMRawPlayerRequest(id request) {
+    if (request == nil) return nil;
+    id proto = YMGetValue(request, @[@"protoRequest"]);
+    if (proto != nil && proto != request) return proto;
+    return request;
+}
+
 // A request reached the service: keep the service, and the request as the template.
 static void YMCaptureService(id receiver, id request, NSString *source) {
     YMEnsureState();
+    request = YMRawPlayerRequest(request);
+    if (request == nil) return;
     NSString *videoID = YMRequestVideoID(request);
+    BOOL retargetable = [request respondsToSelector:NSSelectorFromString(@"setVideoId:")];
     id copy = YMCopyObject(request);
     BOOL stored = NO;
     @synchronized (YMPlayerResolver.class) {
         YMCount(source);
         if (receiver) gLastService = receiver;
-        if (!YMIsResolving(videoID)) {
+        if (!YMIsResolving(videoID) && retargetable) {
             gLastRequest = copy;
             if (videoID.length && receiver) gRequests[videoID] = @[receiver, copy ?: request];
             stored = YES;
@@ -211,6 +231,8 @@ static void YMCaptureService(id receiver, id request, NSString *source) {
 // The factory sees the real YTIPlayerRequest for every playback.
 static void YMCaptureFactory(id request) {
     YMEnsureState();
+    request = YMRawPlayerRequest(request);
+    if (request == nil) return;
     NSString *videoID = YMRequestVideoID(request);
     BOOL ours;
     @synchronized (YMPlayerResolver.class) { ours = YMIsResolving(videoID); }
@@ -219,7 +241,7 @@ static void YMCaptureFactory(id request) {
     BOOL stored = NO;
     @synchronized (YMPlayerResolver.class) {
         YMCount(@"factory");
-        if (!YMIsResolving(videoID)) {
+        if (!YMIsResolving(videoID) && [request respondsToSelector:NSSelectorFromString(@"setVideoId:")]) {
             gLastRequest = copy;
             if (videoID.length && gLastService) gRequests[videoID] = @[gLastService, YMCopyObject(request)];
             stored = YES;
@@ -391,20 +413,22 @@ static NSInteger gHookAttempts;
 static void YMInstallPlayerHooks(void) {
     YMEnsureState();
     BOOL init = YMInstallInstanceHook(@"YTPlayerService", @"init", (IMP)YMPlayerServiceInit, &gOrigServiceInit);
-    YMInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactoryImpl",
+    NSArray<NSString *> *contextFactories = @[@"YTAccountScopedInnerTubeContextFactoryImpl", @"YTAccountScopedInnerTubeContextFactory"];
+    YMInstallInstanceHookAny(contextFactories,
         @"contextWithPageID:isIncognitoActive:criticality:clickTrackingInfo:sendDeviceIdentifier:serviceType:",
         (IMP)YMContextShort, &gOrigContextShort);
-    YMInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactoryImpl",
+    YMInstallInstanceHookAny(contextFactories,
         @"contextWithPageID:isIncognitoActive:criticality:clickTrackingInfo:sendDeviceIdentifier:clientScreenNonce:consistencyTokenJars:attestationResponseData:serviceType:",
         (IMP)YMContextMedium, &gOrigContextMedium);
-    YMInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactoryImpl",
+    YMInstallInstanceHookAny(contextFactories,
         @"contextWithPageID:isIncognitoActive:criticality:clickTrackingInfo:sendDeviceIdentifier:clientScreenNonce:consistencyTokenJars:attestationResponseData:reauthProofToken:serviceType:isPrefetch:",
         (IMP)YMContextLong, &gOrigContextLong);
     BOOL service = YMInstallInstanceHook(@"YTPlayerService", @"makePlayerRequest:responseBlock:errorBlock:", (IMP)YMMakePlayerRequest, &gOrigMakePlayerRequest);
     BOOL playback = YMInstallInstanceHook(@"YTPlayerService", @"makePlaybackRequest:responseBlock:errorBlock:", (IMP)YMMakePlaybackRequest, &gOrigMakePlaybackRequest);
     BOOL prefetch = YMInstallInstanceHook(@"YTPlayerService", @"makePrefetchPlayerRequest:responseBlock:errorBlock:", (IMP)YMMakePrefetchPlayerRequest, &gOrigMakePrefetch);
-    BOOL factory = YMInstallInstanceHook(@"YTPlayerRequestFactoryImpl", @"requestForPlayerWithPlayerRequest:URLRequestProperties:", (IMP)YMFactoryRequest, &gOrigFactory);
-    BOOL extended = YMInstallInstanceHook(@"YTPlayerRequestFactoryImpl",
+    NSArray<NSString *> *requestFactories = @[@"YTPlayerRequestFactoryImpl", @"YTPlayerRequestFactory"];
+    BOOL factory = YMInstallInstanceHookAny(requestFactories, @"requestForPlayerWithPlayerRequest:URLRequestProperties:", (IMP)YMFactoryRequest, &gOrigFactory);
+    BOOL extended = YMInstallInstanceHookAny(requestFactories,
         @"requestForPlayerWithPlayerRequest:URLRequestProperties:enablePlayerResponseCacheKeyRelaxation:playerResponseCacheToken:skipInnertubeCacheLookup:",
         (IMP)YMFactoryRequestExtended, &gOrigFactoryExtended);
     BOOL mint = YMInstallInstanceHook(@"YTProofOfOriginTokenManager", @"mintWithVideoID:", (IMP)YMMintWithVideoID, &gOrigMint);

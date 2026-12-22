@@ -893,3 +893,5 @@
 "REMOVE_NOTIFY_OPTION_DESC" = "ลบตัวเลือก 'แจ้งเตือนให้ฉันทราบ' ออกจากเมนูป๊อปอัป";
 "REMOVE_CLEARSCREEN_OPTION" = "ลบตัวเลือก 'ล้างหน้าจอ'";
 "REMOVE_CLEARSCREEN_OPTION_DESC" = "ลบตัวเลือก 'ล้างหน้าจอ' ออกจากเมนูป๊อปอัป";
+"PERSIST_MINIPLAYER" = "Resume video on relaunch";
+"PERSIST_MINIPLAYER_DESC" = "Remembers the last video and its timestamp when you leave YouTube and restores it paused in the miniplayer the next time you open the app.";

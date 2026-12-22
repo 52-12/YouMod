@@ -895,3 +895,5 @@
 "REMOVE_NOTIFY_OPTION_DESC" = "Removes 'Notify me' option from the flyout menu.";
 "REMOVE_CLEARSCREEN_OPTION" = "Removes 'Clear Screen' option";
 "REMOVE_CLEARSCREEN_OPTION_DESC" = "Removes 'Clear Screen' option from the flyout menu.";
+"PERSIST_MINIPLAYER" = "Resume video on relaunch";
+"PERSIST_MINIPLAYER_DESC" = "Remembers the last video and its timestamp when you leave YouTube and restores it paused in the miniplayer the next time you open the app.";

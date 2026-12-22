@@ -45,6 +45,8 @@
 %end
 
 %hook YTGlobalConfig
+// Community posts: tapping an image opens YouTube's native full-resolution image viewer
+- (BOOL)iosEnableBackstageFullscreenImageViewer { return YES; }
 - (BOOL)shouldBlockUpgradeDialog { return YES; }
 - (BOOL)shouldShowUpgradeDialog { return NO; }
 - (BOOL)shouldShowUpgrade { return NO; }

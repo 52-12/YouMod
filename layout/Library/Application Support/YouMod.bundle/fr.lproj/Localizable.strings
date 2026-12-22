@@ -893,3 +893,5 @@
 "REMOVE_NOTIFY_OPTION_DESC" = "Supprime l'option de notification (M'informer) du menu contextuel.";
 "REMOVE_CLEARSCREEN_OPTION" = "Supprimer l'option 'Écran propre'";
 "REMOVE_CLEARSCREEN_OPTION_DESC" = "Supprime l'option 'Écran propre' (masquer l'interface) du menu contextuel.";
+"PERSIST_MINIPLAYER" = "Resume video on relaunch";
+"PERSIST_MINIPLAYER_DESC" = "Remembers the last video and its timestamp when you leave YouTube and restores it paused in the miniplayer the next time you open the app.";

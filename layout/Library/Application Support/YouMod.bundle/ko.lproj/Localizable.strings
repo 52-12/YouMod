@@ -893,3 +893,5 @@
 "REMOVE_NOTIFY_OPTION_DESC" = "팝업 메뉴에서 '알림 받기' 옵션을 제거합니다.";
 "REMOVE_CLEARSCREEN_OPTION" = "'화면 지우기' 옵션 제거";
 "REMOVE_CLEARSCREEN_OPTION_DESC" = "팝업 메뉴에서 '화면 지우기' 옵션을 제거합니다.";
+"PERSIST_MINIPLAYER" = "Resume video on relaunch";
+"PERSIST_MINIPLAYER_DESC" = "Remembers the last video and its timestamp when you leave YouTube and restores it paused in the miniplayer the next time you open the app.";

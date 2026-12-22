@@ -893,3 +893,5 @@
 "REMOVE_NOTIFY_OPTION_DESC" = "Rimuove l'opzione 'Avvisami' dal menu a comparsa.";
 "REMOVE_CLEARSCREEN_OPTION" = "Rimuovi opzione 'Pulisci schermo'";
 "REMOVE_CLEARSCREEN_OPTION_DESC" = "Rimuove l'opzione 'Pulisci schermo' dal menu a comparsa.";
+"PERSIST_MINIPLAYER" = "Resume video on relaunch";
+"PERSIST_MINIPLAYER_DESC" = "Remembers the last video and its timestamp when you leave YouTube and restores it paused in the miniplayer the next time you open the app.";

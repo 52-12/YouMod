@@ -377,6 +377,7 @@
 #define OldQualityPicker @"YouModUseOldQualityPicker"
 #define ExtraSpeed @"YouModAddExtraSpeed"
 #define ForceMiniPlayer @"YouModForceMiniPlayer"
+#define PersistMiniplayer @"YouModPersistMiniplayer"
 #define AlwaysShowSeekbar @"YouModAlwaysShowSeekbar"
 #define DisablesFreeZoom @"YouModDisablesFreeZoom"
 #define TapToSeek @"YouModTapToSeek"
