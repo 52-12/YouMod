@@ -40,6 +40,7 @@ static NSInteger sYMRestoreMinimizeCalls = 0;
 
 static __weak YTPlayerViewController *sYMTrackedPlayer = nil;
 static __weak YTWatchController *sYMTrackedWatchController = nil;
+static __weak id sYMTrackedWatchLayer = nil;
 static int sYMPlayerStatusVisibility = 0;
 static BOOL sYMSessionHadPlayer = NO;
 static BOOL sYMAppLeaving = NO;
@@ -537,6 +538,16 @@ static void YMRestoreRequestMinimize(void) {
     if (!sYMRestoreInProgress) return;
     YTWatchController *watchController = sYMTrackedWatchController;
     if (!watchController) watchController = YMFindWatchController();
+    // The watch layer itself implements the collapse-button request; calling it directly can
+    // collapse before/while the watch flow is still expanding (unlike showSmallScreen).
+    id layer = sYMTrackedWatchLayer;
+    SEL layerMin = NSSelectorFromString(@"watchController:didRequestSmallScreenWithCompletion:");
+    if (layer && watchController && [layer respondsToSelector:layerMin]) {
+        @try {
+            id completion = ^{};
+            ((void (*)(id, SEL, id, id))objc_msgSend)(layer, layerMin, watchController, completion);
+        } @catch (id ex) {}
+    }
     SEL withCompletion = NSSelectorFromString(@"showSmallScreenWithCompletion:");
     if (watchController && [watchController respondsToSelector:withCompletion]) {
         @try {
@@ -931,12 +942,25 @@ static void YMPersistHandleTimeTick(YTPlayerViewController *player, YTSingleVide
 %hook YTWatchLayerViewController
 - (void)watchController:(YTWatchController *)watchController didSetPlayerViewController:(YTPlayerViewController *)playerViewController {
     %orig;
+    sYMTrackedWatchLayer = self;
     YMPersistHandlePlayerSet(watchController, playerViewController);
+    if (sYMRestoreInProgress) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (sYMRestoreInProgress) YMRestoreRequestMinimize();
+        });
+    }
+}
+- (void)willExpandWatchFlowWithAnimationStyle:(NSInteger)style {
+    %orig;
+    if (!sYMRestoreInProgress) return;
+    sYMTrackedWatchLayer = self;
+    YMRestoreRequestMinimize();
 }
 // The watch flow finished expanding: showSmallScreen works from here on.
 - (void)didExpandWatchFlowWithGestureType:(int)gestureType {
     %orig;
     if (!sYMRestoreInProgress) return;
+    sYMTrackedWatchLayer = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.02 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (sYMRestoreInProgress) YMRestoreRequestMinimize();
     });
