@@ -1019,6 +1019,7 @@ static void YMPersistHandleTimeTick(YTPlayerViewController *player, YTSingleVide
     sYMTrackedWatchLayer = self;
     YMPersistHandlePlayerSet(watchController, playerViewController);
     if (sYMRestoreInProgress) {
+        if (playerViewController) { @try { [playerViewController pause]; } @catch (id ex) {} }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (sYMRestoreInProgress) YMRestoreRequestMinimize();
         });
@@ -1043,10 +1044,22 @@ static void YMPersistHandleTimeTick(YTPlayerViewController *player, YTSingleVide
 }
 %end
 
+%hook YTPlaybackConfig
+- (BOOL)startPlayback { return sYMRestoreInProgress ? NO : %orig; }
+%end
+
 %hook YTPlayerViewController
 - (void)playbackController:(id)controller didActivateVideo:(id)video withPlaybackData:(id)data {
     %orig;
     YMPersistHandleVideoActivated(self, video, data);
+}
+// Suppress autoplay while restoring so the video never starts (no audio blip).
+- (void)play {
+    if (sYMRestoreInProgress) {
+        NSLog(@"[YouMod] miniplayer restore: blocked autoplay play");
+        return;
+    }
+    %orig;
 }
 - (void)singleVideo:(YTSingleVideoController *)video currentVideoTimeDidChange:(YTSingleVideoTime *)time {
     %orig;
