@@ -689,8 +689,39 @@ static void YMPQRefreshPanel(void) {
     }
 }
 
+// Rapid next/previous taps overlap requests: a late watch-page response for an
+// earlier video can arrive after the player already moved on, overwriting the
+// title/comments with the stale video. Track player-response order and drop
+// watch-next responses for a video the player has already moved past.
+static NSMutableDictionary<NSString *, NSNumber *> *gPlayerRespSeqByVideoID;
+static unsigned long long gPlayerRespSeqCounter;
+static NSString *gLatestPlayerRespVideoID;
+
+static NSString *YMPQPlayerResponseVideoID(id response) {
+    id vid = YMPQGet(YMPQGet(YMPQGet(response, @"playerData"), @"videoDetails"), @"videoId");
+    if (![vid isKindOfClass:NSString.class]) vid = YMPQGet(YMPQGet(response, @"videoDetails"), @"videoId");
+    return [vid isKindOfClass:NSString.class] && [vid length] ? vid : nil;
+}
+
 %hook YTWatchViewController
+- (void)playbackControllerDidReceivePlayerResponse:(id)response {
+    NSString *vid = YMPQPlayerResponseVideoID(response);
+    if (vid.length) {
+        if (!gPlayerRespSeqByVideoID) gPlayerRespSeqByVideoID = [NSMutableDictionary dictionary];
+        gPlayerRespSeqByVideoID[vid] = @(++gPlayerRespSeqCounter);
+        gLatestPlayerRespVideoID = vid;
+    }
+    %orig;
+}
 - (void)updateWithWatchNextResponse:(id)response {
+    NSString *vid = YMPQResponseVideoID(response);
+    if (vid.length && gLatestPlayerRespVideoID.length && ![vid isEqualToString:gLatestPlayerRespVideoID]) {
+        NSNumber *seq = gPlayerRespSeqByVideoID[vid];
+        if (seq && seq.unsignedLongLongValue < gPlayerRespSeqCounter) {
+            NSLog(@"[YouMod] queue: dropped stale watch-next response %@ (player is on %@)", vid, gLatestPlayerRespVideoID);
+            return;
+        }
+    }
     YMPQPrepareResponse(self, response);
     %orig;
 }
