@@ -1,9 +1,9 @@
 #import "Headers.h"
 
-// Community post cards draw their rounded background as a rasterized layer image
-// (AsyncDisplayKit layer.contents) in a dark gray (#282828). Replace that with a much
-// darker solid color so the card blends better with the dark theme, and do it before
-// the gray image can ever be shown (including while cells are recycled during scroll).
+// Community post cards draw their rounded background as rasterized layer contents
+// (dark gray #282828) on a background branch that sits under id.ui.backstage.post as a
+// sibling of id.ui.backstage.original_post. Replace that with a much darker solid color
+// before the gray image can ever be applied.
 
 static UIColor *YMPostCardDarkColor(void) {
     static UIColor *color;
@@ -12,46 +12,82 @@ static UIColor *YMPostCardDarkColor(void) {
     return color;
 }
 
-// True for the post card background views: the original_post view itself and the
-// unnamed ASDisplayNode wrapper views around it (their subtree contains it).
-static BOOL YMViewContainsPostBackground(UIView *view, int depth) {
+static BOOL YMViewContainsOriginalPost(UIView *view, int depth) {
     if (!view || depth < 0) return NO;
     if ([view.accessibilityIdentifier isEqualToString:@"id.ui.backstage.original_post"]) return YES;
     for (UIView *sub in view.subviews) {
-        if (YMViewContainsPostBackground(sub, depth - 1)) return YES;
+        if (YMViewContainsOriginalPost(sub, depth - 1)) return YES;
+    }
+    return NO;
+}
+
+// Background-branch views live under id.ui.backstage.post but are not inside original_post.
+static BOOL YMViewIsPostBackgroundSibling(UIView *view) {
+    UIView *cur = view.superview;
+    for (int depth = 0; cur && depth < 12; depth++) {
+        NSString *ident = cur.accessibilityIdentifier;
+        if ([ident isEqualToString:@"id.ui.backstage.original_post"]) return NO;
+        if ([ident isEqualToString:@"id.ui.backstage.post"]) return YES;
+        cur = cur.superview;
     }
     return NO;
 }
 
 static BOOL YMIsCommunityPostBackgroundView(UIView *view) {
     if (!view) return NO;
-    if ([view.accessibilityIdentifier isEqualToString:@"id.ui.backstage.original_post"]) return YES;
-    return YMViewContainsPostBackground(view, 4);
+    NSString *ident = view.accessibilityIdentifier;
+    if ([ident isEqualToString:@"id.ui.backstage.original_post"]) return YES;
+    if ([ident isEqualToString:@"id.ui.backstage.post"]) return YES;
+    if (YMViewContainsOriginalPost(view, 10)) return YES;
+    return YMViewIsPostBackgroundSibling(view);
 }
 
-// Darken the background layers from this view up to (but not including) the outer
-// backstage post container. Unconditionally assigns the dark color: AsyncDisplayKit may
-// have reset layer.backgroundColor to nil before this runs.
-static void YMDarkenChainFromView(UIView *view) {
-    if (!view) return;
-    CGColorRef dark = YMPostCardDarkColor().CGColor;
-    UIView *cur = view;
-    for (int depth = 0; cur && depth < 12; depth++) {
-        @try {
-            NSString *ident = cur.accessibilityIdentifier;
-            CALayer *layer = cur.layer;
-            if (layer.cornerRadius > 0.0 || layer.contents != nil) {
-                if (layer.contents != nil) layer.contents = nil;
-                layer.backgroundColor = dark;
-            }
-            if ([ident isEqualToString:@"id.ui.backstage.post"]) break;
-        } @catch (id ex) {}
-        cur = cur.superview;
+// A layer is a community-post background layer when its delegate view belongs to the
+// post background branch. Plain sublayers with no delegate (e.g. the corner-rounded
+// backing CALayer) are matched through their superlayer's delegate.
+static BOOL YMLayerIsCommunityPostBackground(CALayer *layer) {
+    if (!layer) return NO;
+    id delegate = nil;
+    @try { delegate = layer.delegate; } @catch (id ex) {}
+    if ([delegate isKindOfClass:UIView.class]) {
+        return YMIsCommunityPostBackgroundView((UIView *)delegate);
     }
+    if (delegate == nil) {
+        CALayer *sup = nil;
+        @try { sup = layer.superlayer; } @catch (id ex) {}
+        for (int depth = 0; sup && depth < 4; depth++) {
+            id supDelegate = nil;
+            @try { supDelegate = sup.delegate; } @catch (id ex) {}
+            if ([supDelegate isKindOfClass:UIView.class] && YMIsCommunityPostBackgroundView((UIView *)supDelegate)) return YES;
+            @try { sup = sup.superlayer; } @catch (id ex) { break; }
+        }
+    }
+    return NO;
 }
 
-static void YMDarkenCommunityPostView(UIView *postView) {
-    YMDarkenChainFromView(postView);
+static void YMDarkenLayer(CALayer *layer) {
+    if (!layer) return;
+    @try {
+        if (YMLayerIsCommunityPostBackground(layer)) {
+            if (layer.contents != nil) layer.contents = nil;
+            layer.backgroundColor = YMPostCardDarkColor().CGColor;
+        }
+    } @catch (id ex) {}
+}
+
+// Walk the layer tree (view layers + sublayers) of a post container and darken every
+// background layer belonging to the community post.
+static void YMDarkenLayerTree(CALayer *layer, int depth, NSUInteger *visited) {
+    if (!layer || depth > 8 || *visited > 1200) return;
+    (*visited)++;
+    YMDarkenLayer(layer);
+    NSArray<CALayer *> *subs = nil;
+    @try { subs = layer.sublayers; } @catch (id ex) {}
+    for (CALayer *sub in subs) {
+        if (*visited > 1200) break;
+        YMDarkenLayer(sub);   // catches delegate-nil background sublayers too
+        YMDarkenLayerTree(sub, depth + 1, visited);
+    }
 }
 
 static void YMDarkenCommunityPostsInView(UIView *root) {
@@ -61,22 +97,26 @@ static void YMDarkenCommunityPostsInView(UIView *root) {
     while (stack.count && visited++ < 900) {
         UIView *v = stack.lastObject;
         [stack removeLastObject];
-        if ([v.accessibilityIdentifier isEqualToString:@"id.ui.backstage.original_post"]) {
-            YMDarkenCommunityPostView(v);
-        }
+        @try {
+            if ([v.accessibilityIdentifier isEqualToString:@"id.ui.backstage.original_post"]) {
+                NSUInteger layerVisited = 0;
+                YMDarkenLayerTree(root.layer, 0, &layerVisited);
+                return;
+            }
+        } @catch (id ex) {}
         for (UIView *sub in v.subviews) [stack addObject:sub];
     }
 }
 
-// Called when a view is attached/moved: if it is a community post background wrapper
-// (or contains one), darken its background chain right away.
-static void YMDarkenIfCommunityPostWrapper(UIView *view) {
+static void YMDarkenNearestPostContainer(UIView *view) {
     if (!IS_ENABLED(DarkCommunityPosts) || !view) return;
     UIView *cur = view;
     for (int depth = 0; cur && depth < 12; depth++) {
         @try {
-            if (YMIsCommunityPostBackgroundView(cur)) {
-                YMDarkenChainFromView(cur);
+            if ([cur.accessibilityIdentifier isEqualToString:@"id.ui.backstage.original_post"] ||
+                [cur.accessibilityIdentifier isEqualToString:@"id.ui.backstage.post"]) {
+                NSUInteger visited = 0;
+                YMDarkenLayerTree(cur.layer, 0, &visited);
                 return;
             }
         } @catch (id ex) {}
@@ -84,20 +124,13 @@ static void YMDarkenIfCommunityPostWrapper(UIView *view) {
     }
 }
 
-// AsyncDisplayKit re-rasterizes the gray rounded background into layer.contents after
-// layout; block that image for community post background layers so the gray never shows
-// (not even for one frame while scrolling).
+// Block AsyncDisplayKit from ever applying the rasterized gray background image.
 %hook CALayer
 - (void)setContents:(id)contents {
-    if (contents != nil && IS_ENABLED(DarkCommunityPosts) && self.cornerRadius > 0.0) {
-        @try {
-            id delegate = self.delegate;
-            if ([delegate isKindOfClass:UIView.class] && YMIsCommunityPostBackgroundView((UIView *)delegate)) {
-                %orig(nil);
-                self.backgroundColor = YMPostCardDarkColor().CGColor;
-                return;
-            }
-        } @catch (id ex) {}
+    if (contents != nil && IS_ENABLED(DarkCommunityPosts) && YMLayerIsCommunityPostBackground(self)) {
+        %orig(nil);
+        self.backgroundColor = YMPostCardDarkColor().CGColor;
+        return;
     }
     %orig(contents);
 }
@@ -112,14 +145,13 @@ static void YMDarkenIfCommunityPostWrapper(UIView *view) {
 }
 %end
 
-// Catch post background wrappers as soon as they enter the hierarchy/window.
 %hook _ASDisplayView
 - (void)didMoveToSuperview {
     %orig;
-    YMDarkenIfCommunityPostWrapper((UIView *)self);
+    YMDarkenNearestPostContainer((UIView *)self);
 }
 - (void)didMoveToWindow {
     %orig;
-    YMDarkenIfCommunityPostWrapper((UIView *)self);
+    YMDarkenNearestPostContainer((UIView *)self);
 }
 %end
