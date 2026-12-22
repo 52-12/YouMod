@@ -307,7 +307,7 @@
 "PICTURE_IN_PICTURE" = "Picture in Picture";
 "PICTURE_IN_PICTURE_DESC" = "Picture-in-picture playback settings";
 "HIDE_AUTOPLAY" = "Hide autoplay switch";
-"HIDE_AUTOPLAY_DESC" = "Hide autoplay switch in the video overlay.";
+"HIDE_AUTOPLAY_DESC" = "Hides the autoplay switch and stops autoplay (next video and feed previews).";
 "HIDE_FULL_VID_TITLE" = "Hide fullscreen video title";
 "HIDE_FULL_VID_TITLE_DESC" = "Hide the video title displayed at the top left in fullscreen mode.";
 "HIDE_CAPTIONS_BUTTON" = "Hide captions button";
@@ -897,3 +897,6 @@
 "REMOVE_CLEARSCREEN_OPTION_DESC" = "Removes 'Clear Screen' option from the flyout menu.";
 "PERSIST_MINIPLAYER" = "Resume video on relaunch";
 "PERSIST_MINIPLAYER_DESC" = "Remembers the last video and its timestamp when you leave YouTube and restores it paused in the miniplayer the next time you open the app.";
+
+"HIDE_AI_SUMMARIES" = "Hide AI summaries";
+"HIDE_AI_SUMMARIES_DESC" = "Removes the AI-generated Summary rows under videos in the feed.";

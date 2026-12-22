@@ -300,6 +300,7 @@
 #define HideHoriShelf @"YouModHideHoriShelf"
 #define HideGenMusicShelf @"YouModHideGenMusicShelf"
 #define HideFeedPost @"YouModHideFeedPost"
+#define HideAISummaries @"YouModHideAISummaries"
 #define HidePlayables @"YouModHidePlayables"
 #define HideShortsShelf @"YouModHideShortsShelf"
 #define KeepShortsSubscript @"YouModKeepShortsSubscript"

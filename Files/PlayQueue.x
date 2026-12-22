@@ -306,21 +306,31 @@ static void YMPQHandleTap(int op, NSString *videoID, id fallbackResponder) {
 
 #pragma mark - Advancing
 
+// Autoplay disabled by either of the two autoplay switches; our own PlayQueue still
+// advances its queued items above, but YouTube's recommended-video autoplay is stopped.
+static BOOL YMAutoplayNextDisabled(void) {
+    return IS_ENABLED(HideAutoPlayToggle) || IS_ENABLED(StopAutoplayVideo);
+}
+
 %hook YTAutoplayAutonavController
 - (void)playbackDidFinish {
     if (YMPQLoopMode(self) == 0 && YMPQAdvance(@"finished", NO)) return;
+    if (YMAutoplayNextDisabled()) return;
     %orig;
 }
 - (void)playAutonav {
     if (YMPQLoopMode(self) == 0 && YMPQAdvance(@"autonav", NO)) return;
+    if (YMAutoplayNextDisabled()) return;
     %orig;
 }
 - (void)playAutoplay {
     if (YMPQLoopMode(self) == 0 && YMPQAdvance(@"autoplay", NO)) return;
+    if (YMAutoplayNextDisabled()) return;
     %orig;
 }
 - (void)playAutonavEndscreenCountdown {
     if (YMPQLoopMode(self) == 0 && YMPQAdvance(@"endscreen countdown", NO)) return;
+    if (YMAutoplayNextDisabled()) return;
     %orig;
 }
 - (void)playNext {
