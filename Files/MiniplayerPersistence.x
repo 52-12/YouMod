@@ -1,4 +1,5 @@
 #import "Headers.h"
+#import <objc/message.h>
 
 // Persist the video that is playing/paused when the user leaves YouTube and put
 // it back into the miniplayer (paused at the saved timestamp) on the next launch.
@@ -222,7 +223,11 @@ static BOOL YMIsContentVideoObject(id object) {
     id single = YMSingleVideoFromObject(object);
     if (!single) return YES;
     @try {
-        if ([single respondsToSelector:@selector(videoType)]) return (NSInteger)[single videoType] == 0; // 0 = content
+        if ([single respondsToSelector:@selector(videoType)]) {
+            // videoType is declared with conflicting types across YouTube classes; call it untyped.
+            int type = ((int (*)(id, SEL))objc_msgSend)(single, NSSelectorFromString(@"videoType"));
+            return type == 0; // 0 = content
+        }
     } @catch (id ex) {}
     return YES;
 }
