@@ -41,6 +41,32 @@ static NSInteger sYMRestoreMinimizeCalls = 0;
 static __weak YTPlayerViewController *sYMTrackedPlayer = nil;
 static __weak YTWatchController *sYMTrackedWatchController = nil;
 static __weak id sYMTrackedWatchLayer = nil;
+static __weak UIView *sYMRestoreSingleItemView = nil;
+
+// The expanded watch page lives in a YTWatchSingleItemView subview of the watch layer.
+// Keep it invisible while restoring so the expand/collapse transition is never seen.
+static UIView *YMRestoreFindSingleItemView(YTWatchLayerViewController *layer) {
+    UIView *root = layer.view;
+    if (!root) return nil;
+    for (UIView *sub in root.subviews) {
+        if ([NSStringFromClass(sub.class) containsString:@"YTWatchSingleItemView"]) return sub;
+    }
+    return nil;
+}
+
+static void YMRestoreHideExpandedWatch(YTWatchLayerViewController *layer) {
+    if (!layer) return;
+    UIView *single = YMRestoreFindSingleItemView(layer);
+    if (!single) return;
+    sYMRestoreSingleItemView = single;
+    single.alpha = 0.0;
+}
+
+static void YMRestoreShowExpandedWatch(void) {
+    UIView *single = sYMRestoreSingleItemView;
+    if (single) single.alpha = 1.0;
+    sYMRestoreSingleItemView = nil;
+}
 static int sYMPlayerStatusVisibility = 0;
 static BOOL sYMSessionHadPlayer = NO;
 static BOOL sYMAppLeaving = NO;
@@ -488,6 +514,7 @@ static void YMRestoreCancel(void) {
     sYMRestoreInProgress = NO;
     sYMRestorePending = NO;
     YMRestoreClearScratch();
+    YMRestoreShowExpandedWatch();
     YMRestoreRestoreAnimations();
 }
 
@@ -601,7 +628,27 @@ static void YMRestoreFinish(void) {
         }
     }
 
+    // The miniplayer transition can let the player auto-start just after we pause it;
+    // keep it paused for a few seconds unless the user starts playback themselves.
+    NSString *expectID = [videoID copy];
+    for (NSNumber *delay in @[@0.3, @0.8, @1.5, @2.5, @4.0]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            YTPlayerViewController *p = YMResolvedActivePlayer(nil);
+            if (!p) return;
+            if (expectID.length) {
+                NSString *vid = YMVideoIDForPlayer(p);
+                if (vid.length && ![vid isEqualToString:expectID]) return;
+            }
+            if (YMPlayerStateValue(p) == 3) {
+                @try { [p pause]; } @catch (id ex) {}
+            }
+        });
+    }
+
     YMRestoreClearScratch();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        YMRestoreShowExpandedWatch();
+    });
 
     if (player) {
         if (seekOK) {
@@ -883,6 +930,7 @@ static void YMPersistHandleBecomeActive(void) {
 }
 
 static void YMPersistHandleLeaving(void) {
+    YMRestoreShowExpandedWatch();
     YMRestoreRestoreAnimations();
     sYMAppLeaving = YES;
     if (sYMRestoreScheduled) {
@@ -980,6 +1028,7 @@ static void YMPersistHandleTimeTick(YTPlayerViewController *player, YTSingleVide
     %orig;
     if (!sYMRestoreInProgress) return;
     sYMTrackedWatchLayer = self;
+    YMRestoreHideExpandedWatch(self);
     YMRestoreRequestMinimize();
 }
 // The watch flow finished expanding: showSmallScreen works from here on.
@@ -987,6 +1036,7 @@ static void YMPersistHandleTimeTick(YTPlayerViewController *player, YTSingleVide
     %orig;
     if (!sYMRestoreInProgress) return;
     sYMTrackedWatchLayer = self;
+    YMRestoreHideExpandedWatch(self);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.02 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (sYMRestoreInProgress) YMRestoreRequestMinimize();
     });
