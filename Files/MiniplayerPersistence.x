@@ -496,13 +496,56 @@ static void YMRestoreTick(void);
 // Watch-flow minimize requests are silently dropped while the watch page is still
 // expanding (same behavior AutoFullScreen works around in Player.x). Retry from the
 // expand hook and from the restore ticker until the miniplayer actually appears.
+// "Collapse video" in the watch overlay: activate the actual on-screen control as a
+// fallback for showSmallScreen, which the watch flow ignores on some 20.x builds.
+static BOOL YMRestoreActivateCollapseButton(void) {
+    UIWindow *window = [YMHelpers keyWindow];
+    UIView *root = window.rootViewController.view ?: window;
+    if (!root) return NO;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
+    NSUInteger visited = 0;
+    UIView *match = nil;
+    while (stack.count && visited++ < 6000) {
+        UIView *v = stack.lastObject;
+        [stack removeLastObject];
+        NSString *label = v.accessibilityLabel;
+        if (label.length) {
+            NSString *lower = label.lowercaseString;
+            if ([lower containsString:@"collapse video"] || [lower containsString:@"collapse watch"] || [lower containsString:@"minimize video"]) { match = v; break; }
+        }
+        NSString *ident = v.accessibilityIdentifier;
+        if (ident.length) {
+            NSString *lower = ident.lowercaseString;
+            if ([lower containsString:@"collapse"] || [lower containsString:@"small_screen"] || [lower containsString:@"minimize"]) { match = v; break; }
+        }
+        for (UIView *s in v.subviews) [stack addObject:s];
+    }
+    if (!match) return NO;
+    UIView *candidate = match;
+    for (int depth = 0; depth < 3 && candidate; depth++) {
+        if ([candidate isKindOfClass:UIControl.class]) {
+            [(UIControl *)candidate sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return YES;
+        }
+        candidate = candidate.superview;
+    }
+    if ([match respondsToSelector:@selector(accessibilityActivate)]) return [match accessibilityActivate];
+    return NO;
+}
+
 static void YMRestoreRequestMinimize(void) {
     if (!sYMRestoreInProgress) return;
     YTWatchController *watchController = sYMTrackedWatchController;
     if (!watchController) watchController = YMFindWatchController();
-    if (watchController && [watchController respondsToSelector:@selector(showSmallScreen)]) {
+    SEL withCompletion = NSSelectorFromString(@"showSmallScreenWithCompletion:");
+    if (watchController && [watchController respondsToSelector:withCompletion]) {
+        @try {
+            ((void (*)(id, SEL, id))objc_msgSend)(watchController, withCompletion, (__bridge id)(void (^)(void))^{});
+        } @catch (id ex) {}
+    } else if (watchController && [watchController respondsToSelector:@selector(showSmallScreen)]) {
         @try { [watchController showSmallScreen]; } @catch (id ex) {}
     }
+    if (sYMRestoreMinimizeCalls >= 1) YMRestoreActivateCollapseButton();
     sYMRestoreMinimizeCalls++;
     sYMRestoreLastMinimizeWall = CFAbsoluteTimeGetCurrent();
 }
@@ -612,7 +655,7 @@ static void YMRestoreTick(void) {
 
     // 2. Minimize the watch page into the miniplayer; keep retrying until it lands.
     BOOL minimized = (sYMPlayerStatusVisibility == 1);
-    if (!minimized && sYMRestoreMinimizeCalls < 24 && now - sYMRestoreLastMinimizeWall >= 0.55) {
+    if (!minimized && sYMRestoreMinimizeCalls < 30 && now - sYMRestoreLastMinimizeWall >= 0.5) {
         YMRestoreRequestMinimize();
     }
 
