@@ -54,16 +54,12 @@
 // Forcing setVisibleSections: left YouTube's chip bar and a divider behind on 20.x, so hide
 // the whole results view instead; comments and the rest of the watch page stay intact.
 %hook YTWatchNextResultsViewController
-%new
-- (void)hideIfNeeded {
-    if (IS_ENABLED(HideRelatedVideos)) self.view.hidden = YES;
-}
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
-    [self hideIfNeeded];
+    if (IS_ENABLED(HideRelatedVideos)) self.view.hidden = YES;
 }
 - (void)viewDidLayoutSubviews {
     %orig;
-    [self hideIfNeeded];
+    if (IS_ENABLED(HideRelatedVideos)) self.view.hidden = YES;
 }
 %end
