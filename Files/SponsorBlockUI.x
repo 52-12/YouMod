@@ -70,7 +70,10 @@ static const NSInteger SBMarkerRoundsRight = 2;
 
 + (BOOL)decorationCanApplyRoundedCorners:(UIView *)view {
     YTIPlayerBarDecorationModel *model = [view valueForKey:@"_model"];
-    if (!model.style.hasRoundedCorners) return NO;
+    // On YouTube 20.x the style object returned here does not implement -hasRoundedCorners;
+    // messaging it unconditionally raised an unrecognized-selector exception.
+    id style = model.style;
+    if (![style respondsToSelector:@selector(hasRoundedCorners)] || ![style hasRoundedCorners]) return NO;
     YTMainAppVideoPlayerOverlayViewController *ovc = (YTMainAppVideoPlayerOverlayViewController *)view._viewControllerForAncestor;
     if (![ovc isKindOfClass:%c(YTMainAppVideoPlayerOverlayViewController)]) return NO;
     return ovc.isFullscreen;
