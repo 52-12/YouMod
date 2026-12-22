@@ -50,12 +50,19 @@
 - (id)activeCache { return IS_ENABLED(HideSearchHis) ? nil : %orig; }
 %end
 
-// Hide related videos in the feed
+// Hide related videos below the player (watch-next results view).
+// Forcing setVisibleSections: left YouTube's chip bar and a divider behind on 20.x, so hide
+// the whole results view instead; comments and the rest of the watch page stay intact.
 %hook YTWatchNextResultsViewController
-- (void)setVisibleSections:(NSInteger)sections {
-    if ([self.parentViewController isKindOfClass:%c(YTWatchNextResponseViewController)] && IS_ENABLED(HideRelatedVideos)) {
-        sections = 1;
-    }
-    %orig(sections);
+- (void)hideIfNeeded {
+    if (IS_ENABLED(HideRelatedVideos)) self.view.hidden = YES;
+}
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    [self hideIfNeeded];
+}
+- (void)viewDidLayoutSubviews {
+    %orig;
+    [self hideIfNeeded];
 }
 %end
