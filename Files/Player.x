@@ -1354,11 +1354,13 @@ static MLQuickMenuVideoQualitySettingFormatConstraint *getConstraint(NSString *q
 %end
 
 // YouTube's own long-press ("Speedmaster") drives hold-to-speed — its activation
-// flow (isSpeedmasterActivated etc.) runs untouched via %orig; only the speed and
-// the dialog (toast) are ours. On YouTube 20.05.4 YTSpeedmasterController no
-// longer has parentResponder; its delegate is the main overlay view controller,
-// whose parent is the YTPlayerViewController.
+// flow is used on toggle-on so YouTube's own "2x" bubble appears; the fast rate
+// stays after release. Toggling off restores the saved normal rate without the
+// native flow. On YouTube 20.05.4 YTSpeedmasterController no longer has
+// parentResponder; its delegate is the main overlay view controller, whose parent is the YTPlayerViewController.
 static BOOL sYMHoldSpeedActive = NO;
+static BOOL sYMSpeedmasterNativeActive = NO;
+static BOOL sYMSpeedmasterKeepFast = NO;
 
 static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
     if (!controller) return nil;
@@ -1386,11 +1388,44 @@ static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
 
 %hook YTSpeedmasterController
 - (void)speedmasterDidLongPressWithRecognizer:(UILongPressGestureRecognizer *)recognizer {
-    if (IS_ENABLED(HoldToSpeedEnabled) && !IS_ENABLED(DisablesLongHold)) {
-        YTPlayerViewController *player = YMPlayerForSpeedmasterController(self);
-        if (player) [player YouModHoldToSpeed:recognizer];
-        else %orig;
-    } else %orig;
+    if (!IS_ENABLED(HoldToSpeedEnabled) || IS_ENABLED(DisablesLongHold)) {
+        %orig;
+        return;
+    }
+    YTPlayerViewController *player = YMPlayerForSpeedmasterController(self);
+    if (!player) {
+        %orig;
+        return;
+    }
+
+    UIGestureRecognizerState state = recognizer.state;
+    if (state == UIGestureRecognizerStateBegan) {
+        sYMSpeedmasterNativeActive = NO;
+        sYMSpeedmasterKeepFast = NO;
+        if ([player YouModBeginHoldToSpeedToggle:recognizer]) {
+            // Let YouTube's own Speedmaster flow run so its native "2x" bubble appears.
+            sYMSpeedmasterNativeActive = YES;
+            sYMSpeedmasterKeepFast = YES;
+            %orig;
+            [player setPlaybackRate:[YouModPlaybackSpeed configuredHoldToSpeedRate]];
+        }
+    } else if (state == UIGestureRecognizerStateChanged) {
+        if (sYMSpeedmasterNativeActive) %orig;
+    } else if (state == UIGestureRecognizerStateEnded ||
+               state == UIGestureRecognizerStateCancelled ||
+               state == UIGestureRecognizerStateFailed) {
+        if (sYMSpeedmasterNativeActive) {
+            // Native Speedmaster restores normal speed and hides its bubble on release.
+            %orig;
+            if (sYMSpeedmasterKeepFast) {
+                // Toggle semantics: keep the fast rate after the finger lifts.
+                [player setPlaybackRate:[YouModPlaybackSpeed configuredHoldToSpeedRate]];
+            }
+        }
+        sYMSpeedmasterNativeActive = NO;
+        sYMSpeedmasterKeepFast = NO;
+        [player YouModFinishHoldToSpeedToggle];
+    }
 }
 %end
 
@@ -1814,52 +1849,45 @@ static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
     }];
 }
 %new
-- (void)YouModHoldToSpeed:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled || gesture.state == UIGestureRecognizerStateFailed) {
-        [YouModPlayerGestures restoreGesturesSuspendedByHold:self];
-    }
-    if (!IS_ENABLED(HoldToSpeedEnabled) || IS_ENABLED(DisablesLongHold)) return;
-    if ([YouModPlayerGestures isRelatedVideosPanelEnabled:self]) return;
+- (BOOL)YouModBeginHoldToSpeedToggle:(UILongPressGestureRecognizer *)gesture {
+    if (!IS_ENABLED(HoldToSpeedEnabled) || IS_ENABLED(DisablesLongHold)) return NO;
+    if ([YouModPlayerGestures isRelatedVideosPanelEnabled:self]) return NO;
+    if (self.playerState != 3) return NO;
 
     CGPoint touchLocation = [gesture locationInView:self.view];
     CGFloat activeWidth = [YouModPlayerGestures remainingOverlayWidth:self fullWidth:self.view.bounds.size.width];
-    if (touchLocation.x > activeWidth) return;
+    if (touchLocation.x > activeWidth) return NO;
 
     CGFloat speed = [YouModPlaybackSpeed configuredHoldToSpeedRate];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    YTMainAppVideoPlayerOverlayViewController *con = [self activeVideoPlayerOverlay];
+    CGFloat currentRate = [con currentPlaybackRate];
+    CGFloat savedNormal = FLOAT_FOR_KEY(GlobalSavedNormalRate);
+    if (savedNormal < 0.25) savedNormal = 1.0;
 
-    if (gesture.state == UIGestureRecognizerStateBegan) {
-        if (self.playerState != 3) return;
-        YTMainAppVideoPlayerOverlayViewController *con = [self activeVideoPlayerOverlay];
-        CGFloat currentRate = [con currentPlaybackRate];
-        CGFloat savedNormal = FLOAT_FOR_KEY(GlobalSavedNormalRate);
-        if (savedNormal < 0.25) savedNormal = 1.0;
+    sYMHoldSpeedActive = YES;
+    [YouModPlayerGestures suspendGesturesForHold:self hold:gesture];
 
-        // Long-press toggles the configured fast rate on/off instead of only
-        // applying it while the finger stays down.
-        BOOL currentlyFast = fabs(currentRate - speed) < 0.01;
-        CGFloat targetRate;
-        if (currentlyFast) {
-            targetRate = savedNormal;
-            [defaults setBool:NO forKey:GlobalSpeedLocked];
-        } else {
-            if (currentRate > 0) savedNormal = currentRate;
-            [defaults setFloat:savedNormal forKey:GlobalSavedNormalRate];
-            targetRate = speed;
-            [defaults setBool:YES forKey:GlobalSpeedLocked];
-        }
-
-        [self setPlaybackRate:targetRate];
-        [self YouModShowSpeedToast:targetRate isLocked:!currentlyFast];
-        sYMHoldSpeedActive = YES;
-        [YouModPlayerGestures suspendGesturesForHold:self hold:gesture];
-    } else if (gesture.state == UIGestureRecognizerStateEnded ||
-               gesture.state == UIGestureRecognizerStateCancelled ||
-               gesture.state == UIGestureRecognizerStateFailed) {
-        if (!sYMHoldSpeedActive) return;
-        sYMHoldSpeedActive = NO;
+    // Long-press toggles the fast rate on/off. When turning it on, return YES so
+    // the native Speedmaster flow (and its bubble indicator) is started.
+    BOOL currentlyFast = fabs(currentRate - speed) < 0.01;
+    if (currentlyFast) {
+        [defaults setBool:NO forKey:GlobalSpeedLocked];
+        [self setPlaybackRate:savedNormal];
         [self YouModHideSpeedToast];
+        return NO;
     }
+
+    if (currentRate > 0) savedNormal = currentRate;
+    [defaults setFloat:savedNormal forKey:GlobalSavedNormalRate];
+    [defaults setBool:YES forKey:GlobalSpeedLocked];
+    return YES;
+}
+%new
+- (void)YouModFinishHoldToSpeedToggle {
+    [YouModPlayerGestures restoreGesturesSuspendedByHold:self];
+    sYMHoldSpeedActive = NO;
+    [self YouModHideSpeedToast];
 }
 %new
 - (void)YouModAutoDRCAudio {

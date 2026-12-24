@@ -68,7 +68,8 @@
 - (id)audioTrackController;
 - (void)YouModHideSpeedToast;
 - (void)YouModShowSpeedToast:(CGFloat)speed isLocked:(BOOL)isLocked;
-- (void)YouModHoldToSpeed:(UILongPressGestureRecognizer *)gesture;
+- (BOOL)YouModBeginHoldToSpeedToggle:(UILongPressGestureRecognizer *)gesture;
+- (void)YouModFinishHoldToSpeedToggle;
 - (void)YouModAutoDRCAudio;
 - (void)setAudioTrack:(YTIAudioTrack *)arg1 source:(NSInteger)arg2;
 - (void)setMuted:(BOOL)muted;
