@@ -1355,15 +1355,41 @@ static MLQuickMenuVideoQualitySettingFormatConstraint *getConstraint(NSString *q
 
 // YouTube's own long-press ("Speedmaster") drives hold-to-speed — its activation
 // flow (isSpeedmasterActivated etc.) runs untouched via %orig; only the speed and
-// the dialog (toast) are ours. Player VC = parentResponder.parentViewController.
+// the dialog (toast) are ours. On YouTube 20.05.4 YTSpeedmasterController no
+// longer has parentResponder; its delegate is the main overlay view controller,
+// whose parent is the YTPlayerViewController.
 static BOOL sYMHoldSpeedActive = NO;
+
+static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
+    if (!controller) return nil;
+    Class playerClass = NSClassFromString(@"YTPlayerViewController");
+    if (!playerClass) return nil;
+    id delegate = nil;
+    @try { delegate = [controller valueForKey:@"delegate"]; } @catch (id ex) {}
+    if ([delegate isKindOfClass:[UIViewController class]]) {
+        UIViewController *host = (UIViewController *)delegate;
+        if ([host isKindOfClass:playerClass]) return (YTPlayerViewController *)host;
+        if ([host.parentViewController isKindOfClass:playerClass]) return (YTPlayerViewController *)host.parentViewController;
+    }
+    // Backwards compatibility with YouTube versions that exposed parentResponder.
+    if ([controller respondsToSelector:NSSelectorFromString(@"parentResponder")]) {
+        id host = nil;
+        @try { host = [controller valueForKey:@"parentResponder"]; } @catch (id ex) {}
+        if ([host isKindOfClass:[UIViewController class]]) {
+            UIViewController *vc = (UIViewController *)host;
+            if ([vc isKindOfClass:playerClass]) return (YTPlayerViewController *)vc;
+            if ([vc.parentViewController isKindOfClass:playerClass]) return (YTPlayerViewController *)vc.parentViewController;
+        }
+    }
+    return nil;
+}
 
 %hook YTSpeedmasterController
 - (void)speedmasterDidLongPressWithRecognizer:(UILongPressGestureRecognizer *)recognizer {
     if (IS_ENABLED(HoldToSpeedEnabled) && !IS_ENABLED(DisablesLongHold)) {
-        UIViewController *host = (UIViewController *)self.parentResponder;
-        YTPlayerViewController *player = (YTPlayerViewController *)host.parentViewController;
-        [player YouModHoldToSpeed:recognizer];
+        YTPlayerViewController *player = YMPlayerForSpeedmasterController(self);
+        if (player) [player YouModHoldToSpeed:recognizer];
+        else %orig;
     } else %orig;
 }
 %end
