@@ -1002,6 +1002,8 @@ extern void YouModApplyFrostedPanelBackgroundToView(UIView *view);
 // Player.x — YouTube's own long-press ("Speedmaster") driving hold-to-speed.
 @interface YTSpeedmasterController : NSObject
 - (void)speedmasterDidLongPressWithRecognizer:(id)recognizer;
+- (void)explicitDeactivateSpeedmaster;
+- (BOOL)isSpeedmasterActivated;
 - (id)parentResponder;
 @end
 

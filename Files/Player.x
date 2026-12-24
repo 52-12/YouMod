@@ -1354,13 +1354,15 @@ static MLQuickMenuVideoQualitySettingFormatConstraint *getConstraint(NSString *q
 %end
 
 // YouTube's own long-press ("Speedmaster") drives hold-to-speed — its activation
-// flow is used on toggle-on so YouTube's own "2x" bubble appears; the fast rate
-// stays after release. Toggling off restores the saved normal rate without the
-// native flow. On YouTube 20.05.4 YTSpeedmasterController no longer has
-// parentResponder; its delegate is the main overlay view controller, whose parent is the YTPlayerViewController.
+// flow is used on toggle-on so YouTube's own "2x" bubble appears and stays
+// latched on screen; the fast rate persists across release. Toggling off
+// deactivates native Speedmaster (hiding its bubble) and restores the saved
+// normal rate. On YouTube 20.05.4 YTSpeedmasterController no longer has
+// parentResponder; its delegate is the main overlay view controller, whose
+// parent is the YTPlayerViewController.
 static BOOL sYMHoldSpeedActive = NO;
-static BOOL sYMSpeedmasterNativeActive = NO;
-static BOOL sYMSpeedmasterKeepFast = NO;
+static BOOL sYMSpeedmasterNativeGesture = NO;
+static BOOL sYMHoldSpeedNativeLatched = NO;
 
 static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
     if (!controller) return nil;
@@ -1400,30 +1402,33 @@ static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
 
     UIGestureRecognizerState state = recognizer.state;
     if (state == UIGestureRecognizerStateBegan) {
-        sYMSpeedmasterNativeActive = NO;
-        sYMSpeedmasterKeepFast = NO;
-        if ([player YouModBeginHoldToSpeedToggle:recognizer]) {
-            // Let YouTube's own Speedmaster flow run so its native "2x" bubble appears.
-            sYMSpeedmasterNativeActive = YES;
-            sYMSpeedmasterKeepFast = YES;
+        sYMSpeedmasterNativeGesture = NO;
+        NSInteger action = [player YouModBeginHoldToSpeedToggle:recognizer];
+        if (action == 2) {
+            // Start YouTube's own Speedmaster flow so its native "2x" bubble appears.
             %orig;
+            sYMSpeedmasterNativeGesture = YES;
+            sYMHoldSpeedNativeLatched = YES;
             [player setPlaybackRate:[YouModPlaybackSpeed configuredHoldToSpeedRate]];
+        } else if (action == 1) {
+            // Toggling off: end the native Speedmaster session if it was kept active.
+            if (sYMHoldSpeedNativeLatched) {
+                sYMHoldSpeedNativeLatched = NO;
+                [self explicitDeactivateSpeedmaster];
+                [player YouModRestoreHoldToSpeedNormalRate];
+            }
         }
     } else if (state == UIGestureRecognizerStateChanged) {
-        if (sYMSpeedmasterNativeActive) %orig;
+        // Leave the native session untouched while latched.
     } else if (state == UIGestureRecognizerStateEnded ||
                state == UIGestureRecognizerStateCancelled ||
                state == UIGestureRecognizerStateFailed) {
-        if (sYMSpeedmasterNativeActive) {
-            // Native Speedmaster restores normal speed and hides its bubble on release.
-            %orig;
-            if (sYMSpeedmasterKeepFast) {
-                // Toggle semantics: keep the fast rate after the finger lifts.
-                [player setPlaybackRate:[YouModPlaybackSpeed configuredHoldToSpeedRate]];
-            }
+        if (sYMSpeedmasterNativeGesture) {
+            // Do not call %orig on release: keeping native Speedmaster active is
+            // what keeps the native "2x" bubble on screen while toggled on.
+            [player setPlaybackRate:[YouModPlaybackSpeed configuredHoldToSpeedRate]];
         }
-        sYMSpeedmasterNativeActive = NO;
-        sYMSpeedmasterKeepFast = NO;
+        sYMSpeedmasterNativeGesture = NO;
         [player YouModFinishHoldToSpeedToggle];
     }
 }
@@ -1849,14 +1854,14 @@ static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
     }];
 }
 %new
-- (BOOL)YouModBeginHoldToSpeedToggle:(UILongPressGestureRecognizer *)gesture {
-    if (!IS_ENABLED(HoldToSpeedEnabled) || IS_ENABLED(DisablesLongHold)) return NO;
-    if ([YouModPlayerGestures isRelatedVideosPanelEnabled:self]) return NO;
-    if (self.playerState != 3) return NO;
+- (NSInteger)YouModBeginHoldToSpeedToggle:(UILongPressGestureRecognizer *)gesture {
+    if (!IS_ENABLED(HoldToSpeedEnabled) || IS_ENABLED(DisablesLongHold)) return 0;
+    if ([YouModPlayerGestures isRelatedVideosPanelEnabled:self]) return 0;
+    if (self.playerState != 3) return 0;
 
     CGPoint touchLocation = [gesture locationInView:self.view];
     CGFloat activeWidth = [YouModPlayerGestures remainingOverlayWidth:self fullWidth:self.view.bounds.size.width];
-    if (touchLocation.x > activeWidth) return NO;
+    if (touchLocation.x > activeWidth) return 0;
 
     CGFloat speed = [YouModPlaybackSpeed configuredHoldToSpeedRate];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
@@ -1868,20 +1873,27 @@ static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
     sYMHoldSpeedActive = YES;
     [YouModPlayerGestures suspendGesturesForHold:self hold:gesture];
 
-    // Long-press toggles the fast rate on/off. When turning it on, return YES so
-    // the native Speedmaster flow (and its bubble indicator) is started.
-    BOOL currentlyFast = fabs(currentRate - speed) < 0.01;
+    // Long-press toggles the fast rate on/off. Return 1 when turning it off,
+    // 2 when turning it on (so the native Speedmaster bubble is started).
+    BOOL currentlyFast = sYMHoldSpeedNativeLatched || fabs(currentRate - speed) < 0.01;
     if (currentlyFast) {
         [defaults setBool:NO forKey:GlobalSpeedLocked];
         [self setPlaybackRate:savedNormal];
         [self YouModHideSpeedToast];
-        return NO;
+        return 1;
     }
 
     if (currentRate > 0) savedNormal = currentRate;
     [defaults setFloat:savedNormal forKey:GlobalSavedNormalRate];
     [defaults setBool:YES forKey:GlobalSpeedLocked];
-    return YES;
+    return 2;
+}
+%new
+- (void)YouModRestoreHoldToSpeedNormalRate {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    CGFloat savedNormal = [defaults floatForKey:GlobalSavedNormalRate];
+    if (savedNormal < 0.25) savedNormal = 1.0;
+    [self setPlaybackRate:savedNormal];
 }
 %new
 - (void)YouModFinishHoldToSpeedToggle {
