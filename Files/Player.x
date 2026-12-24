@@ -1826,11 +1826,6 @@ static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
     if (touchLocation.x > activeWidth) return;
 
     CGFloat speed = [YouModPlaybackSpeed configuredHoldToSpeedRate];
-    
-    static CGPoint startLocation;
-    static BOOL initialLockState;
-    static BOOL isPendingToggle;
-
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
     if (gesture.state == UIGestureRecognizerStateBegan) {
@@ -1838,88 +1833,30 @@ static YTPlayerViewController *YMPlayerForSpeedmasterController(id controller) {
         YTMainAppVideoPlayerOverlayViewController *con = [self activeVideoPlayerOverlay];
         CGFloat currentRate = [con currentPlaybackRate];
         CGFloat savedNormal = FLOAT_FOR_KEY(GlobalSavedNormalRate);
-        
-        if (savedNormal <= 0) {
-            savedNormal = (currentRate > 0) ? currentRate : 1.0;
-            [defaults setFloat:savedNormal forKey:GlobalSavedNormalRate];
+        if (savedNormal < 0.25) savedNormal = 1.0;
+
+        // Long-press toggles the configured fast rate on/off instead of only
+        // applying it while the finger stays down.
+        BOOL currentlyFast = fabs(currentRate - speed) < 0.01;
+        CGFloat targetRate;
+        if (currentlyFast) {
+            targetRate = savedNormal;
             [defaults setBool:NO forKey:GlobalSpeedLocked];
+        } else {
+            if (currentRate > 0) savedNormal = currentRate;
+            [defaults setFloat:savedNormal forKey:GlobalSavedNormalRate];
+            targetRate = speed;
+            [defaults setBool:YES forKey:GlobalSpeedLocked];
         }
 
-        initialLockState = IS_ENABLED(GlobalSpeedLocked);
-        isPendingToggle = NO;
-        startLocation = [gesture locationInView:self.playerView];
-        
-        if (!initialLockState) {
-            if (currentRate != speed) {
-                savedNormal = (currentRate > 0) ? currentRate : 1.0;
-                [defaults setFloat:savedNormal forKey:GlobalSavedNormalRate];
-            }
-            [self setPlaybackRate:speed];
-            [self YouModShowSpeedToast:speed isLocked:NO];
-        } else {
-            [self setPlaybackRate:speed];
-            [self YouModShowSpeedToast:speed isLocked:YES];
-        }
+        [self setPlaybackRate:targetRate];
+        [self YouModShowSpeedToast:targetRate isLocked:!currentlyFast];
         sYMHoldSpeedActive = YES;
         [YouModPlayerGestures suspendGesturesForHold:self hold:gesture];
-    } else if (gesture.state == UIGestureRecognizerStateChanged) {
-        if (!sYMHoldSpeedActive || !IS_ENABLED(LockSpeed)) return;
-        
-        CGPoint currentLocation = [gesture locationInView:self.playerView];
-        CGFloat dragDistanceY = currentLocation.y - startLocation.y;
-        
-        BOOL stateChanged = NO;
-        
-        if (!isPendingToggle && dragDistanceY > 40.0) {
-            isPendingToggle = YES;
-            stateChanged = YES;
-        } else if (isPendingToggle && dragDistanceY < 20.0) {
-            isPendingToggle = NO;
-            stateChanged = YES;
-        }
-        
-        if (stateChanged) {
-            UIImpactFeedbackStyle feedbackStyle = isPendingToggle ? UIImpactFeedbackStyleMedium : UIImpactFeedbackStyleLight;
-            UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:feedbackStyle];
-            [feedback impactOccurred];
-
-            BOOL previewLockState = initialLockState ? !isPendingToggle : isPendingToggle;
-            
-            if (previewLockState) {
-                [self YouModShowSpeedToast:speed isLocked:YES];
-            } else {
-                CGFloat toastSpeed;
-                if (initialLockState) {
-                    CGFloat savedNormal = [defaults floatForKey:GlobalSavedNormalRate];
-                    toastSpeed = (savedNormal >= 0.25) ? savedNormal : 1.0;
-                } else {
-                    toastSpeed = speed;
-                }
-                [self YouModShowSpeedToast:toastSpeed isLocked:NO];
-            }
-        }
-    } else if (gesture.state == UIGestureRecognizerStateEnded || 
-               gesture.state == UIGestureRecognizerStateCancelled || 
+    } else if (gesture.state == UIGestureRecognizerStateEnded ||
+               gesture.state == UIGestureRecognizerStateCancelled ||
                gesture.state == UIGestureRecognizerStateFailed) {
-
-        // If Began never ran, nothing was applied; touching the rate now would flash the speed on touch-up
         if (!sYMHoldSpeedActive) return;
-
-        BOOL finalLockState = initialLockState;
-        if (gesture.state == UIGestureRecognizerStateEnded || (gesture.state == UIGestureRecognizerStateCancelled && isPendingToggle)) {
-            if (IS_ENABLED(LockSpeed) && isPendingToggle) {
-                finalLockState = !initialLockState;
-                [defaults setBool:finalLockState forKey:GlobalSpeedLocked];
-            }
-        }
-        if (finalLockState) {
-            [self setPlaybackRate:speed];
-        } else {
-            CGFloat savedNormal = [defaults floatForKey:GlobalSavedNormalRate];
-            CGFloat targetRate = (savedNormal >= 0.25) ? savedNormal : 1.0;
-            [self setPlaybackRate:targetRate];
-        }
-        isPendingToggle = NO;
         sYMHoldSpeedActive = NO;
         [self YouModHideSpeedToast];
     }
